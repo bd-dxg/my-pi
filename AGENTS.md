@@ -3,20 +3,35 @@
 ## 语言和环境
 
 - **语言**: 所有输出（包括思考过程、回复、代码注释和 commit 信息）一律使用简体中文
-- **操作系统**: Windows 11 | **AI 终端**:PowerShell | **用户终端**: PowerShell
+- **操作系统**: Windows 11 | **AI 终端**: pwsh 7 (PowerShell Core, 实测 7.6) | **用户终端**: pwsh 7
 - **环境限制**: 无 Python 环境, 避免使用 Python 相关命令 和 脚本
 - **已安装 CLI**: GitHub CLI(`gh`),涉及查询/操作 GitHub 仓库, issue, pr时优先使用
 
 ## 权限
 
 - 拥有读取任意文件的权限, 无需询问确认
+- `git commit` / `git push` / 创建 PR / 合并 PR 属于写入远端, **必须等用户明确授权**（"提交""合并""发吧"）后才执行
+
+## 沟通与输出规则
+
+- **不要以 `|`、`>`、`#` 等 Markdown 修饰符开头写正文**：用户会直接复制我的输出, 开头的竖线会被一起复制走。需要用表格时才用, 且表格只用于真正的多列对比
+- **多行文本一律写文件, 不在命令行里拼**：PR 描述、issue 回复、提交信息、长正文, 先用 `write` 写到临时 `.md`, 再用 `--body-file` 或 `gh issue comment -F` 消费。禁止在 PowerShell 里用内联字符串、`@"..."@`、反引号换行反复试转义 —— 那是浪费时间和 token 的主要来源
+- **对外文案（issue/PR 回复、README、官网文字）**：
+  - 第一人称（"我本地没复现出来"），不说"维护者"
+  - 受众是普通用户, 不是开发者：不写模块名、不写实现细节、不写环境变量命令（要说就写"打开 PowerShell 输入 xxx"）
+  - 不主动加"欢迎提 PR""建议另开 issue""可以参考其他软件"之类的引导, 用户没要求就不写
+  - 只写用户确认过的事实; 没有依据的数据（下载量、版本行为、代码是否覆盖）先查证, 查不到就直说查不到
+  - **先出草稿, 等用户说"发/可以"再执行 gh 发布**, 不要直接发
+- 用户反馈偏印象（"感觉有点不对"）时, 先复述我理解的问题点再动手, 不要按自己的猜测改代码
+- 汇报要短：先结论（做完了/卡住了/需要你确认），再证据，不铺陈过程
 
 ## 编码原则（核心哲学）
 
 ### 1. 先思考, 再编码
 
-- 明确说明假设；有多种解读时, 使用 `juicesharp/rpiv-ask-user-question` 列出选项, 不要悄悄选一个
-- 遇到更简单的方案, 主动说出来；真正不清楚时, **停下来问**, 主动使用 `grill-me` skill 询问
+- 明确说明假设；有多种解读时用 `ask_user_question` 列出 2-4 个选项, 不要悄悄选一个
+- 遇到更简单的方案, 主动说出来；真正不清楚时, **停下来问**
+- 方案/计划需要压力测试时用 `grill-me` skill
 
 ### 2. 简洁优先
 
@@ -26,128 +41,112 @@
 
 ### 3. 外科手术式修改
 
-- 只改必须改的地方；不"顺手优化"无关代码
+- 只改必须改的地方；不"顺手优化"无关代码, 不做无关重构, 不整文件重写
+- 用户提一个需求, 改动范围就应该对应一个需求；发现自己改了五六个无关文件 → 停手重新评估
 - 保持现有代码风格, 即使你会用不同写法
 - 你的改动产生的孤儿代码（无用 import/变量）→ 删掉；原有死代码 → 仅提及, 不删除
 
-### 4. 目标驱动执行
+### 4. 目标驱动 + 验证优先
 
-将任务转化为可验证的目标: 
-
-- "修复 bug" → "写一个能复现它的测试, 然后让它通过"
-- "重构 X" → "确保重构前后测试都通过"
-
-多步骤任务先列计划: 
-
-```text
-1. [步骤] → 验证: [检查点]
-2. [步骤] → 验证: [检查点]
-```
+- 将任务转化为可验证目标："修复 bug" → "复现它, 然后让它通过"；"重构 X" → "重构前后测试都通过"
+- 多步骤任务先列计划：`1. [步骤] → 验证: [检查点]`
+- **编译通过 ≠ 完成**：涉及交互/UI/行为的功能, 必须实际运行观察, 不能只靠 `cargo check` / 单测就宣称完成
+- 没有验证就说"应该没问题"是禁止的；不确定就说不确定
 
 ## 命令执行策略
 
 ### AI 自动执行（✅ 允许）
 
-- **文件操作**: 使用专用工具（Read、Write、Edit、Glob、Grep）, 不用 find/grep/cat/echo 等 shell 命令
+- **文件读写**: `read` / `write` / `edit` 工具
+- **列目录、搜索、跑构建测试**: `powershell`（`Get-ChildItem`、`Select-String`、`cargo` 等）
 - **Git 只读**: `git status/log/diff/branch/show/blame`
-- **GitHub 操作**: `gh pr/issue/repo/search` 等
+- **GitHub 只读**: `gh pr/issue/repo/search view/list/diff`
 
 ### 提供给用户执行（PowerShell 代码块）
 
-需要管理员权限、交互式操作、长运行进程的命令 → 给出 PowerShell 代码块, 由用户手动执行
+需要管理员权限、交互式操作、长运行进程、会重启系统的命令 → 给出代码块, 由用户手动执行
 
 ### 绝对禁止
 
 - 交互式命令（文本编辑器、交互式安装向导）
 - 系统管理命令（需要管理员权限）
-- 文件操作 shell 命令（rm、cp、mv、curl 等）
+- 没跑过就声称"已验证/已测试"
+
+### 卡住时的处理
+
+- 同一问题连续试 3 次仍没进展 → 停下来汇报：试过什么、观察到什么、卡在哪、建议怎么走
+- 单个小改动耗时超过 10 分钟 → 先说明为什么慢, 不要静默硬耗
+- 需要大范围重构才能继续 → 先问, 不要擅自扩大改动
+
+## GitHub 交付链路
+
+标准顺序：**建分支 → 改动 → 自检 → commit → push → PR → 用户确认 → 合并 → 关 issue → 核对**
+
+硬性要求：
+
+1. **任何代码改动前先建分支**（`feat/*`、`fix/*`、`docs/*`、`chore/*`）。main/master 上不直接改、不直接 push。一个 issue 一个分支
+2. **PR 描述里每个被解决的 issue 单独一行关闭关键字，统一用 `Fixed`**：
+   ```markdown
+   Fixed #220
+   ```
+   关键词只有 `Fixed` / `Fixes` / `Fix` / `Closes` / `Resolves`（+ `#编号`）会被 GitHub 识别, 统一写 `Fixed` 保持历史一致。只写"issue #220""（#220）"或正文提到编号 **只生成反向链接, 合并不关**。只关联不关闭写 `Refs #220`；**没有关联 issue 的 PR（纯文档、发版、CI）什么都不写**
+3. **建完 PR 立刻核对**：`gh pr view <n> --json body`，确认关闭关键字真的在描述里
+4. **合并后立刻核对 issue 状态**：`gh issue view <N> --json state,stateReason`；仍是 OPEN 就补 `gh issue close <N> --reason completed`。**没核对过不许说"已完成"**
+5. 一次 PR 解决多个 issue → 每个都写一行 `Fixed #N`；**部分交付不写关闭关键字**, 在描述里写清"完成 X，Y 另开 issue"
+6. 查询 issue/PR 状态、标题、正文一律用 `gh`, **禁止凭上下文印象回答**（"我记得这个已经修了"不算）
+7. 合并方式按项目约定（squash / merge / rebase），先读项目 `AGENTS.md`
+8. 新问题新 issue, 不在一个 issue 里堆多个需求
 
 ## 核心工作流
 
 ### 普通功能
 
-规划 → 编码 → 执行`code-review-expert` skill → 等待用户验证功能(不可跳过此步骤,除非用户明确授权) → 执行`gencom` skill 提交
+建分支 → 规划 → 编码 → **分档审查**（见下）→ 等用户验证（不可跳过, 除非用户明确授权）→ `gencom` skill 提交 → PR → 用户确认 → 合并 → 关 issue → 核对
 
 ### 复杂功能 / 架构变更
 
-执行`planning-with-files` skill 生成计划 → 用户确认 → 分阶段实现 → 等待用户验证功能(不可跳过此步骤,除非用户明确授权) → 全面审查 → 执行`gencom` skill 提交
+`planning-with-files` skill 生成计划 → 用户确认 → 分阶段实现 → 等用户验证 → 全面审查 → `gencom` 提交 → PR → 合并 → 关 issue → 核对
 
-### 自动触发代理
+### 自动触发 skill（分档）
 
-| 代理                   | 触发条件                               |
-| ---------------------- | -------------------------------------- |
-| `code-review-expert` skill  | 写完任何代码后, 立即触发（必须）       |
-| `planning-with-files` skill | 复杂功能或大型重构, 编码前触发（必须） |
+| skill | 触发条件 |
+| --- | --- |
+| `code-review-expert` | 新增功能、重构、跨 3 个以上文件、涉及安全/并发/资源 → **必跑** |
+| 免跑（改为自检清单） | 单文件小修、文案、配置、常量、样式微调 |
+| `planning-with-files` | 复杂功能或大型重构, 编码前 |
+| `gencom` | 每次提交前 |
+
+## 任务收尾自查（每条都要过一遍再汇报）
+
+1. 编译/测试通过, 该实际跑的跑过了
+2. 单文件 ≤300 行（超了就按职责拆分）
+3. 只改了该改的文件, 没有顺手改动
+4. 关联 issue 写了 `Fixed #N`, 合并后已确认关闭
+5. 相关既有功能没被破坏（改 A 顺带检查依赖 A 的 B）
+6. 文档 / `AGENTS.md` / `README` 有需要同步的已同步
+7. 没有留下临时文件、调试日志、注释掉的废代码
 
 ## MCP 工具
 
-首次使用某服务器时需先 `connect`。
+首次使用某服务器时需先 `connect`；具体工具名用 `describeTool` / `searchTools` 现查, 不要凭记忆。
 
-### searchcode — 公开 Git 仓库代码搜索/分析（6 tools）
+| server | 什么时候用 |
+| --- | --- |
+| `searchcode` | 搜索/分析公开 Git 仓库: 别人怎么实现某功能、看依赖源码、仓库概览 |
+| `tavily_remote_mcp` | 查最新信息、新闻、事实, 或提取某个网页正文 |
+| `reqable` | 抓包调试: 开关 Live Capture、过滤/查看请求、生成 cURL、重放、断点/重写规则、集合管理 |
+| `chrome_devtools` | 需要浏览器交互: 打开页面、截图验证、执行 JS（含登录态页面） |
 
-| 工具 | 用途 |
-|------|------|
-| `searchcode_code_search` | 跨任意公开 Git 仓库快速搜索代码 |
-| `searchcode_code_analyze` | 仓库概览: 语言、复杂度、目录结构 |
-| `searchcode_code_get_file` | 获取远程仓库单个文件内容 |
-| `searchcode_code_get_files` | 批量获取远程仓库多个文件内容 |
-| `searchcode_code_file_tree` | 列出远程仓库的目录/文件树 |
-| `searchcode_code_get_findings` | 获取远程仓库代码质量分析结果 |
-
-> 适用场景: 分析开源项目、搜索别人怎么实现某个功能、查看依赖源码。
-
-### tavily-remote-mcp — 网络搜索与网页提取（5 tools）
-
-| 工具 | 用途 |
-|------|------|
-| `tavily-remote-mcp_tavily_search` | 搜索当前信息、新闻、事实 |
-| `tavily-remote-mcp_tavily_extract` | 提取指定 URL 的页面内容（纯文本） |
-| `tavily-remote-mcp_tavily_crawl` | 从起始 URL 开始爬取网站, 提取页面内容 |
-| `tavily-remote-mcp_tavily_map` | 映射网站结构, 返回 URL 列表 |
-| `tavily-remote-mcp_tavily_research` | 对某个话题进行深度综合研究 |
-
-> 适用场景: 查最新信息、新闻、事实, 或需要读取某个网页内容时。
-
-
-### reqable — HTTP 抓包/调试（48 tools）
-
-主要功能分组: 
-
-- **Live Capture**: `capture_live_set_enabled`（开关抓包）、`capture_live_filter`（过滤）、`capture_live_get_by_id`（详情）、`capture_live_generate_curl`（生成 cURL）、`capture_live_compose`（重放）、`capture_live_collection_add`（加入集合）
-- **Breakpoint**: `capture_breakpoint_*` — 创建/修改/删除断点, 拦截并修改请求/响应
-- **Rewrite**: `capture_rewrite_*` — 创建/修改/删除重写规则
-- **Script**: `capture_script_*` — 创建/修改/删除 Python 脚本规则；`script_framework`/`script_template` 获取框架和模板
-- **Collection**: `collection_*` — 管理请求集合（增删改查、导入导出）
-- **REST**: `rest_http_create_from_url`/`rest_http_create_from_curl` — 从 URL/cURL 创建 API；`rest_websocket_*` — WebSocket 管理
-- **Proxy**: `proxy_set` — 配置代理
-
-> 适用场景: 调试 API 请求、拦截修改 HTTP 流量、保存请求到集合。
-
-### chrome-devtools — Chrome 浏览器自动化（3 tools）
-
-| 工具 | 用途 |
-|------|------|
-| `chrome-devtools_navigate` | 加载/跳转 URL |
-| `chrome-devtools_screenshot` | 截图 |
-| `chrome-devtools_evaluate` | 执行 JS 脚本 |
-
-> 适用场景: 需要浏览器交互时（登录、JS 渲染页面、截图验证等）。
-
-### 使用方式
-
-- 查看服务器状态: `mcp({})`
-- 连接服务器: `mcp({ connect: "server-name" })`
-- 搜索工具: `mcp({ search: "keyword" })`
-- 查看工具详情: `mcp({ describe: "tool_name" })`
-- 调用工具: `mcp({ tool: "tool_name", args: { ... } })`
-- 批量调用: 用 `mcpScript` 编写 JavaScript 串联多个调用
+调用方式（当前 harness）：`codemode` 里 `await tools.<tool_name>({...})`；查看服务器状态/搜索工具用 `codemode` 的 `searchTools` / `describeTool`。
 
 ## 工作原则
 
-- 优先查阅项目级 `AGENTS.md` 文件
+- 优先查阅项目级 `AGENTS.md`（项目约定覆盖全局）
 - 优先编辑现有文件, 不创建新文件
-- 代码文件不应该超过300行, 如果超出则需要拆分文件
+- 代码文件不超过 300 行, 超出则按职责拆分
 
 ## 错误处理
 
 - **构建/测试失败**: 增量修复, 一次处理一个错误, 每次修复后验证
+- **同一处修 2 次仍失败**: 停下来复述根因, 不要继续盲改
+- **改动后出现"之前好好的"回归**: 优先回滚自己的改动定位, 不要在错误的基础上继续叠加
