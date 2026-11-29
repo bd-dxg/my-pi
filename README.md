@@ -8,7 +8,7 @@
 
 ## 📌 版本追踪
 
-> 当前配置对应 **pi v1.6.0**。以后每次更新配置时同步更新此处。
+> 当前配置对应 **pi v1.7.0**。以后每次更新配置时同步更新此处。
 
 本仓库集中管理 pi Agent 的个性化配置、扩展、MCP 服务以及开发规范，旨在为 AI 编码助手提供**一致的行为准则、工具链和工作流**。
 
@@ -20,7 +20,8 @@
 ├── settings.json      # pi 核心设置（主题、包、提供商、代理等）
 ├── mcp.json           # MCP 服务器配置（chrome-devtools、searchcode、tavily）
 ├── models.json        # 自定义 Provider 与模型配置
-├── notify-icon.png    # Windows Toast 通知图标（notify 扩展使用）
+├── pi-cc-extensions.json  # pi-cc-extensions 的 UI/渲染配置
+├── notify-icon.ico    # Windows Toast 通知图标（notify 扩展使用，另有 .png）
 ├── skills/            # 自定义 skills（见下方 Skills 说明）
 ├── extensions/        # 自定义扩展
 │   ├── footer/             # TUI 底部状态栏（cwd/计时/context 进度/token 统计）
@@ -142,11 +143,14 @@ pi install planning-with-files
 
 ### MCP 服务
 
-`mcp.json` 配置了以下 MCP 服务器：
+`mcp.json` 配置了以下 MCP 服务器（工具名无需记，用 `codemode` 的 `searchTools` / `describeTool` 现查）：
 
-- **chrome-devtools** — Chrome DevTools 协议集成（通过 `npx chrome-devtools-mcp`）
-- **searchcode** — 公共代码搜索与分析
-- **tavily-remote-mcp** — 网络搜索（实时信息、新闻、事实）
+- **chrome-devtools** — Chrome DevTools 协议集成（`chrome-devtools-mcp --slim --autoConnect`，浏览器交互、截图验证）
+- **searchcode** — 公共代码搜索与分析（远程 URL 接入）
+- **tavily-remote-mcp** — 网络搜索与网页提取（远程 URL 接入，key 填在 URL 的 `tavilyApiKey` 参数里，仓库内用 `<你的key>` 占位）
+- **reqable** — HTTP 抓包调试（`reqable-mcp-server --scope minimal`，需本机装 Reqable）
+
+> 仓库里的 `mcp.json` 与 `~\.pi\agent\mcp.json` 保持一致，只把两处敏感值换成占位符：tavily 的 `<你的key>`、reqable 的 `NO_PROXY` 里的 `<你的局域网IP>`。
 
 ### models.json
 
@@ -185,17 +189,48 @@ pi install planning-with-files
 
 `AGENTS.md` 是 AI 编码助手的行为准则，核心要点：
 
-- **语言**：所有输出使用简体中文
-- **编码原则**：先思考再编码、简洁优先、外科手术式修改、目标驱动执行
-- **工作流**：普通功能 → 编码 → 审查 → 提交；复杂功能先规划
-- **命令策略**：文件操作用专用工具，Git 只读操作自动执行，管理员/交互命令交用户执行
-- **自动代理**：代码审查 `code-review-expert`、复杂规划 `planning-with-files` 自动触发
+- **语言与环境**：输出统一简体中文；Windows 11 + pwsh 7；无 Python 环境
+- **权限**：读文件无需确认；`git commit` / `push` / 建 PR / 合 PR 必须等用户明确授权
+- **沟通规则**：正文不以 Markdown 修饰符开头；多行文本先写文件再 `--body-file` 消费；对外文案先出草稿等确认；汇报先结论后证据
+- **编码原则**：先思考再编码、简洁优先、外科手术式修改、目标驱动 + 验证优先（编译通过 ≠ 完成）
+- **命令策略**：文件读写用专用工具，列目录/搜索/构建走 powershell，Git 与 gh 只读操作自动执行，管理员/交互/长运行命令交用户
+- **卡住处理**：同一问题试 3 次无进展就停下汇报；单个小改动超 10 分钟先说明原因
+- **交付链路**：建分支 → 改动 → 自检 → commit → push → PR → 用户确认 → 合并 → 关 issue → 核对；PR 描述里每个 issue 单独一行 `Fixed #N`，合并后必须用 `gh issue view` 核对状态
+- **分档审查**：新增功能/重构/跨 3 文件以上/涉及安全并发资源 → 必跑 `code-review-expert`；单文件小修走自检清单
+- **收尾自查**：7 条 —— 测试跑过、单文件 ≤300 行、无顺手改动、issue 已关、无回归、文档同步、无临时文件
+
+## 🔗 全局提示词的依赖
+
+`AGENTS.md` 里点名的工具、skill、服务都是外部依赖，缺一个就有规则落空。
+
+### 硬依赖（缺了规则直接失效）
+
+| 依赖 | 来源 | 提示词里用在哪 |
+|------|------|----------------|
+| `read` / `write` / `edit` / `powershell` | pi 内置工具，`settings.json` 的 `defaultTools` | 文件读写、列目录/搜索/构建 |
+| `ask_user_question` | npm 包 `@juicesharp/rpiv-ask-user-question` | 「有多种解读时列 2-4 个选项」 |
+| `codemode`（`searchTools` / `describeTool`） | pi 内置 | MCP 调用方式那一条 |
+| `gencom` skill | 本仓库 `skills/` → `~\.agents\skills` | 每次提交前生成提交信息 |
+| `code-review-expert` skill | 同上 | 分档审查里的「必跑」档 |
+| `grill-me` skill | 同上 | 方案/计划压力测试 |
+| `planning-with-files` | npm 包（非本仓库 skill） | 复杂功能先出计划 |
+| `gh` CLI（已登录） | 系统安装 | 建 PR、`Fixed #N` 核对、`gh issue close` |
+| `git` | 系统安装 | 建分支、commit、合并 |
+| pwsh 7 | 系统安装 | 所有命令执行 |
+| MCP：`searchcode` / `tavily_remote_mcp` / `reqable` / `chrome_devtools` | `mcp.json` | MCP 工具那张表 |
+
+### 可选依赖（不装也不影响提示词规则）
+
+| 依赖 | 说明 |
+|------|------|
+| `@juicesharp/rpiv-todo` | 待办管理工具（todo-list 增删改查）。`AGENTS.md` 没提它，纯属个人习惯，不装不影响任何规则 |
+| `pi-cc-extensions` | 只影响 TUI 的渲染与交互（diff 视图、footer 显示等），不装也能正常跑 |
 
 ## 🚀 快速开始
 
 1. 克隆本仓库
 2. 安装依赖包（见上方 `packages 安装` 章节）
-3. 将 `settings.json`、`mcp.json` 放置在 pi 配置目录中
+3. 将 `settings.json`、`models.json`、`mcp.json`、`pi-cc-extensions.json` 放置在 pi 配置目录中（`mcp.json` 里的 `<你的key>` 和 `<你的局域网IP>` 需换成自己的实际值）
 4. 将 `AGENTS.md` 放置在`~\.pi\agent`目录作为 AI 行为全局准则
 5. 将需要的 skill 从 `skills/` 复制到 `~\.agents\skills`
 
