@@ -1,19 +1,25 @@
 {
-  "lastChangelogVersion": "1.6.0",
+  "lastChangelogVersion": "1.11.0",
   "$schema": "https://pi.dev/schemas/settings.schema.json",
+  "theme": "light/dark",
   "defaultTools": [
-    "read",
-    "powershell",
-    "edit",
-    "write"
+    "-bash",
+    "+powershell",
+    "+grep",
+    "+find",
+    "+ls",
+    "+codemode"
   ],
-  "theme": "cc-dark-hc",
   "defaultThinkingLevel": "high",
   "packages": [
     "npm:@juicesharp/rpiv-ask-user-question",
-    "npm:pi-cc-extensions",
     "npm:@juicesharp/rpiv-todo",
-    "npm:planning-with-files"
+    {
+      "source": "C:/Users/bddxg/.agents/skills/planning-with-files",
+      "extensions": [
+        "extensions/planning-with-files/index.ts"
+      ]
+    }
   ],
   "retry": {
     "enabled": true,
@@ -24,20 +30,28 @@
     }
   },
   "compaction": {
-    "enabled": false
+    "enabled": true
   },
   "httpProxy": "http://127.0.0.1:7897",
-  "hideThinkingBlock": false,
-  "showCacheMissNotices": false,
+  "hideThinkingBlock": true,
   "quietStartup": true,
   "tuiMode": "fullscreen",
   "markdown": {
     "mermaid": "final"
   },
-  "defaultProvider": "墨析AI",
+  "defaultProvider": "LinuxHub",
   "defaultModel": "deepseek-v4.1-flash",
+  "memory": {
+    "autoExtract": true,
+    "indexLines": 40,
+    "ruleMaxChars": 500
+  },
   "fullscreenCopyOnSelect": false,
-  "extensionChangelogVersions": {
-    "{\"source\":\"npm:pi-cc-extensions\",\"scope\":\"user\"}": "1.0.21"
-  }
+  "notices": {
+    "cacheMisses": false,
+    "cacheWarming": false,
+    "compactionCosts": false,
+    "reasoningDrops": false
+  },
+  "radiusIntroShown": true
 }

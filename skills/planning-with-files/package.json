@@ -1,0 +1,57 @@
+{
+  "name": "planning-with-files",
+  "version": "3.29.4",
+  "description": "planning-with-files 的本地化副本（Windows 11 + pwsh 7 + Pi Agent）。保留持久化计划文件与计划上下文注入，只保留 PowerShell 脚本，无 Python / 无 sh 路线。",
+  "keywords": [
+    "planning-with-files",
+    "planning",
+    "manus",
+    "agent",
+    "agent-skills",
+    "claude-code",
+    "claude-skills",
+    "coding-agent",
+    "context-engineering",
+    "session-recovery",
+    "long-running-agents",
+    "pi-coding-agent"
+  ],
+  "pi": {
+    "skills": [
+      "SKILL.md"
+    ],
+    "extensions": [
+      "extensions/planning-with-files/index.ts"
+    ]
+  },
+  "scripts": {},
+  "files": [
+    "README.md",
+    "SKILL.md",
+    "examples.md",
+    "reference.md",
+    "plan-inventory.md",
+    "scripts/",
+    "templates/",
+    "extensions/",
+    "!**/node_modules"
+  ],
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OthmanAdi/planning-with-files.git"
+  },
+  "author": "Ahmad Othman Ammar Adi",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/OthmanAdi/planning-with-files/issues"
+  },
+  "homepage": "https://github.com/OthmanAdi/planning-with-files#readme",
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    }
+  }
+}
