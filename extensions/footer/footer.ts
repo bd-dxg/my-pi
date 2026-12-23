@@ -5,174 +5,36 @@
  *   Line 1: 左(cwd/会话/working 计时器) + 右(context 进度条)
  *   Line 2: 左(model/effort + 扩展状态) + 右(token 统计/成本)
  *   扩展状态不再单独占行，宽度不足时按最低优先级截断。
+ *
+ * 各区块的渲染在 sections.ts，本文件只负责状态、usage 缓存和装配。
  */
 
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import type { ExtensionContext, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { GitStatus } from "./git.ts";
-import type { IconGlyphs, IconMode } from "./icons.ts";
-import { resolveGlyphs, resolveIconMode } from "./icons.ts";
+import type { IconMode } from "./icons.ts";
+import { resolveGlyphs } from "./icons.ts";
+import { adjustCostForModel, isDeepSeekModel, periodOf } from "./pricing.ts";
+import {
+	extensionStatusSegments,
+	renderContextBar,
+	renderContextCompact,
+	renderGitSegment,
+	renderModelParts,
+	renderStatsBlock,
+	renderTimerSegment,
+	type ModelMeta,
+	type StatsTotals,
+} from "./sections.ts";
 import {
 	alignRight,
 	basenamePath,
-	cacheHitColor,
-	effortColor,
 	fitSegmentsByPriority,
-	fmtTokens,
 	formatCwd,
-	formatDuration,
-	providerColor,
-	sanitizeStatus,
-	stressColor,
-	truncateBranch,
 	truncatePath,
 	type PrioritizedSegment,
 } from "./utils.ts";
-
-// ── Context 进度条 ──
-
-function renderBar(theme: Theme, pct: number, barWidth: number, ascii: boolean): string {
-	const filled = Math.max(0, Math.min(barWidth, Math.round((pct / 100) * barWidth)));
-	const empty = barWidth - filled;
-	const color = stressColor(pct);
-	const filledCell = ascii ? "#" : "█";
-	const emptyCell = ascii ? "-" : "░";
-	return (
-		theme.fg("dim", "[") +
-		theme.fg(color, filledCell.repeat(filled)) +
-		theme.fg("dim", emptyCell.repeat(empty)) +
-		theme.fg("dim", "]")
-	);
-}
-
-function renderContextCompact(theme: Theme, ctx: ExtensionContext, glyphs: IconGlyphs): string {
-	const contextUsage = ctx.getContextUsage();
-	const contextWindow = contextUsage?.contextWindow ?? ctx.model?.contextWindow ?? 0;
-	if (contextWindow <= 0) return "";
-	const contextPct = contextUsage?.percent ?? 0;
-	return `${theme.fg(stressColor(contextPct), glyphs.context)} ${theme.fg(stressColor(contextPct), `${contextPct.toFixed(1)}%`)}`;
-}
-
-function renderContextBar(
-	theme: Theme,
-	ctx: ExtensionContext,
-	width: number,
-	glyphs: IconGlyphs,
-	iconMode: IconMode,
-): string {
-	const contextUsage = ctx.getContextUsage();
-	const contextWindow = contextUsage?.contextWindow ?? ctx.model?.contextWindow ?? 0;
-	const contextTokens = contextUsage?.tokens ?? 0;
-	const contextPct = contextUsage?.percent ?? 0;
-
-	if (contextWindow <= 0) return "";
-
-	const pctText = theme.fg(stressColor(contextPct), `${contextPct.toFixed(1)}%`);
-	const ctxText = `${theme.fg("text", fmtTokens(contextTokens))}${theme.fg("dim", "/")}${theme.fg("text", fmtTokens(contextWindow))}`;
-	const contextIcon = theme.fg(stressColor(contextPct), glyphs.context);
-	const reserved = visibleWidth(contextIcon) + visibleWidth(pctText) + visibleWidth(ctxText) + 5 + 2;
-	const barWidth = Math.max(4, Math.min(12, width - reserved));
-	return `${contextIcon} ${renderBar(theme, contextPct, barWidth, resolveIconMode(iconMode) === "ascii")} ${pctText} ${theme.fg("dim", "·")} ${ctxText}`;
-}
-
-// ── Git 区段 ──
-
-function renderGitSegment(theme: Theme, git: GitStatus, glyphs: IconGlyphs): string {
-	const parts: string[] = [];
-
-	// 分支 / detached HEAD
-	if (git.branch) {
-		parts.push(theme.fg("mdLink", glyphs.gitBranch));
-		parts.push(theme.fg("mdLink", truncateBranch(git.branch, 40)));
-	} else if (git.commit?.detached) {
-		parts.push(theme.fg("warning", glyphs.gitBranch));
-		parts.push(theme.fg("warning", "HEAD"));
-		if (git.commit.oid) {
-			const shortHash = git.commit.oid.slice(0, 7);
-			const tag = git.commit.tag ? ` ${git.commit.tag}` : "";
-			parts.push(theme.fg("dim", `${shortHash}${tag}`));
-		}
-	}
-
-	// 变更计数
-	const statusIcons: string[] = [];
-	const addStatus = (count: number, glyph: string, color: ThemeColor) => {
-		if (count > 0) statusIcons.push(theme.fg(color, `${glyph}${count}`));
-	};
-	addStatus(git.conflicted, glyphs.gitConflicted, "error");
-	addStatus(git.deleted, glyphs.gitDeleted, "error");
-	addStatus(git.modified, glyphs.gitModified, "warning");
-	addStatus(git.renamed, glyphs.gitRenamed, "warning");
-	addStatus(git.staged, glyphs.gitStaged, "success");
-	addStatus(git.untracked, glyphs.gitUntracked, "muted");
-	addStatus(git.stashed, glyphs.gitStashed, "muted");
-
-	// 与远程的领先/落后
-	if (git.ahead > 0 && git.behind > 0) {
-		statusIcons.push(theme.fg("warning", `${glyphs.gitDiverged}${git.ahead}/${git.behind}`));
-	} else if (git.ahead > 0) {
-		statusIcons.push(theme.fg("success", `${glyphs.gitAhead}${git.ahead}`));
-	} else if (git.behind > 0) {
-		statusIcons.push(theme.fg("warning", `${glyphs.gitBehind}${git.behind}`));
-	}
-
-	if (statusIcons.length > 0) {
-		parts.push(`${theme.fg("dim", "[")}${statusIcons.join(" ")}${theme.fg("dim", "]")}`);
-	}
-
-	return parts.join(" ");
-}
-
-// ── 计时器 ──
-
-function renderTimerSegment(theme: Theme, state: FooterState, glyphs: IconGlyphs): string {
-	if (state.workingSince !== undefined) {
-		return `${theme.fg("accent", glyphs.working)} ${theme.fg("dim", "working")} ${theme.fg("accent", formatDuration(Date.now() - state.workingSince))}`;
-	}
-	if (state.lastDoneIn !== undefined) {
-		return `${theme.fg("success", glyphs.done)} ${theme.fg("success", "done")} ${theme.fg("text", formatDuration(state.lastDoneIn))}`;
-	}
-	return "";
-}
-
-// ── Token/成本统计块 ──
-
-function renderStatsBlock(
-	theme: Theme,
-	totals: UsageTotals,
-	glyphs: IconGlyphs,
-): string {
-	const stats: string[] = [];
-	stats.push(theme.fg("accent", `${glyphs.input} ${fmtTokens(totals.input)}`));
-	stats.push(theme.fg("success", `${glyphs.output} ${fmtTokens(totals.output)}`));
-	const hasCacheTokens = totals.cacheRead > 0 || totals.cacheWrite > 0;
-	if (hasCacheTokens && totals.latestCacheHitRate !== undefined) {
-		stats.push(theme.fg(cacheHitColor(totals.latestCacheHitRate), `${glyphs.cacheHit} ${totals.latestCacheHitRate.toFixed(1)}%`));
-	}
-	stats.push(theme.fg("warning", `${glyphs.cost}${totals.cost.toFixed(2)}`));
-	return stats.join(` ${theme.fg("dim", "|")} `);
-}
-
-// ── 扩展状态段 ──
-
-function extensionStatusSegments(
-	theme: Theme,
-	extensionStatuses: ReadonlyMap<string, string>,
-	glyphs: IconGlyphs,
-): PrioritizedSegment[] {
-	const statuses = Array.from(extensionStatuses.entries())
-		.sort(([a], [b]) => a.localeCompare(b))
-		.map(([, text]) => sanitizeStatus(text))
-		.filter((text) => text.length > 0);
-
-	return statuses.map((status, index) => ({
-		text: index === 0
-			? `${theme.fg("mdLink", glyphs.extensions)} ${theme.fg("muted", status)}`
-			: theme.fg("muted", status),
-		priority: 0,
-	}));
-}
 
 // ── 状态类型 ──
 
@@ -182,20 +44,8 @@ export interface FooterState {
 	git: GitStatus;
 }
 
-export interface UsageTotals {
-	input: number;
-	output: number;
-	cacheRead: number;
-	cacheWrite: number;
-	cost: number;
-	latestCacheHitRate: number | undefined;
-}
-
-export interface ModelMeta {
-	provider: string;
-	model: string;
-	effort: string | undefined;
-}
+export type UsageTotals = StatsTotals;
+export type { ModelMeta };
 
 // usage 缓存
 
@@ -204,7 +54,16 @@ let usageCache: { key: string; totals: UsageTotals } | undefined;
 function entriesKey(ctx: ExtensionContext): string {
 	const entries = ctx.sessionManager.getEntries();
 	const last = entries.at(-1);
-	return `${entries.length}:${last?.id ?? ""}:${last?.timestamp ?? ""}`;
+	return `${ctx.sessionManager.getSessionId()}:${ctx.sessionManager.getLeafId() ?? ""}:${entries.length}:${last?.id ?? ""}:${last?.timestamp ?? ""}`;
+}
+
+/** 把历史消息的 provider/model(id) 反查到模型目录里的 name；查不到或出错就返回 undefined。 */
+function resolveModelName(ctx: ExtensionContext, provider: string, modelId: string): string | undefined {
+	try {
+		return ctx.modelRegistry.find(provider, modelId)?.name;
+	} catch {
+		return undefined;
+	}
 }
 
 function getUsageTotals(ctx: ExtensionContext): UsageTotals {
@@ -224,7 +83,9 @@ function getUsageTotals(ctx: ExtensionContext): UsageTotals {
 			totals.output += u.output ?? 0;
 			totals.cacheRead += u.cacheRead ?? 0;
 			totals.cacheWrite += u.cacheWrite ?? 0;
-			totals.cost += u.cost?.total ?? 0;
+			// id 已命中就不反查 name（find 是线性遍历该 provider 的模型数组）
+			const deepSeek = isDeepSeekModel(m.model) || isDeepSeekModel(resolveModelName(ctx, m.provider, m.model));
+			totals.cost += adjustCostForModel(u.cost?.total ?? 0, m.timestamp, deepSeek);
 			const promptTokens = (u.input ?? 0) + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0);
 			if (promptTokens > 0) {
 				totals.latestCacheHitRate = ((u.cacheRead ?? 0) / promptTokens) * 100;
@@ -240,13 +101,14 @@ function invalidateUsageCache(): void {
 }
 
 function getModelMeta(ctx: ExtensionContext): ModelMeta {
+	const providerRaw = ctx.model?.provider ?? "none";
 	const provider = ctx.model?.provider
 		? ctx.model.provider.charAt(0).toUpperCase() + ctx.model.provider.slice(1)
 		: "Unknown";
 	const model = ctx.model?.name ?? ctx.model?.id ?? "no-model";
 	const reasoning = ctx.model?.reasoning ?? false;
 	const effort = reasoning ? ctx.thinkingLevel ?? "off" : undefined;
-	return { provider, model, effort };
+	return { provider, providerRaw, model, effort };
 }
 
 // ── 安装函数 ──
@@ -322,9 +184,8 @@ export function installFooter(
 				}
 
 				// context bar — separate, rendered right-aligned
-				let contextText = "";
+				const contextText = renderContextBar(theme, ctx, width, glyphs, iconMode);
 				let contextCompact: string | undefined;
-				contextText = renderContextBar(theme, ctx, width, glyphs, iconMode);
 				const compact = renderContextCompact(theme, ctx, glyphs);
 				if (compact && visibleWidth(compact) < visibleWidth(contextText)) {
 					contextCompact = compact;
@@ -340,15 +201,11 @@ export function installFooter(
 
 				// ── Line 2: model info + stats ──
 
-				const modelParts: string[] = [];
-				modelParts.push(`${theme.fg("mdLink", glyphs.model)} ${theme.fg(providerColor(ctx.model?.provider ?? "none"), meta.provider)}`);
-				modelParts.push(theme.fg("text", meta.model));
-				if (meta.effort && meta.effort !== "off") {
-					modelParts.push(theme.fg(effortColor(meta.effort), `${glyphs.thinking} ${meta.effort}`));
-				}
-
+				const modelParts = renderModelParts(theme, meta, glyphs);
 				const modelBlock = modelParts.join(theme.fg("dim", " · "));
-				const statsBlock = renderStatsBlock(theme, totals, glyphs);
+				// 峰谷标签只对 DeepSeek 系列（name/id 含 ds）有意义
+				const period = isDeepSeekModel(ctx.model?.id, ctx.model?.name) ? periodOf(new Date()) : undefined;
+				const statsBlock = renderStatsBlock(theme, totals, glyphs, period);
 
 				// 扩展状态并入 Line 2 左侧：优先级最低，空间不足时先被截断
 				const statusSegments = extensionStatusSegments(

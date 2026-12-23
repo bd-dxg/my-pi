@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { IconMode } from "./icons.ts";
 import { emptyGitStatus, readGitStatus } from "./git.ts";
+import { periodOf } from "./pricing.ts";
 import { installFooter, invalidateUsageCache, type FooterState } from "./footer.ts";
 
 const iconMode: IconMode = "auto";
@@ -15,6 +16,8 @@ export default function (pi: ExtensionAPI): void {
 	let activeFooterCleanup: (() => void) | undefined;
 	let requestRender: (() => void) | undefined;
 	let workingTimer: ReturnType<typeof setInterval> | undefined;
+	let periodTimer: ReturnType<typeof setInterval> | undefined;
+	let lastPeriod: string | undefined;
 	let lastCtx: ExtensionContext | undefined;
 
 	// git 状态刷新（防并发：只保留最新一次的结果）
@@ -49,6 +52,28 @@ export default function (pi: ExtensionAPI): void {
 		}
 	};
 
+	// 峰谷时段跨边界时自动重渲染（每分钟检查一次，仅在时段变化时渲染；
+	// 实测边界后最坏延迟 60s，可接受）
+	const startPeriodTimer = () => {
+		stopPeriodTimer();
+		lastPeriod = periodOf(new Date());
+		periodTimer = setInterval(() => {
+			const p = periodOf(new Date());
+			if (p !== lastPeriod) {
+				lastPeriod = p;
+				scheduleRender();
+			}
+		}, 60_000);
+		periodTimer.unref?.();
+	};
+
+	const stopPeriodTimer = () => {
+		if (periodTimer) {
+			clearInterval(periodTimer);
+			periodTimer = undefined;
+		}
+	};
+
 	// 当 TUI 上下文就绪后安装 footer
 	function applyFooter(ctx: ExtensionContext) {
 		if (!ctx.hasUI || ctx.mode !== "tui") return;
@@ -75,12 +100,14 @@ export default function (pi: ExtensionAPI): void {
 		state.git = emptyGitStatus();
 		invalidateUsageCache();
 		applyFooter(ctx);
+		startPeriodTimer();
 		scheduleRender();
 		void scheduleGitRefresh(ctx);
 	});
 
 	pi.on("session_shutdown", async (_event, ctx) => {
 		stopWorkingTimer();
+		stopPeriodTimer();
 		removeFooter(ctx);
 		lastCtx = undefined;
 		gitRefreshSeq++;
