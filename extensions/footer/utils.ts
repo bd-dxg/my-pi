@@ -174,7 +174,10 @@ export function providerColor(provider: string): ThemeColor {
 		case "github-copilot":
 			return "mdLink";
 		case "deepseek":
+		case "深度求索":
 			return "thinkingLow";
+		case "linuxhub":
+			return "accent";
 		case "xai":
 		case "groq":
 			return "error";
