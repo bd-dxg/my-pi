@@ -8,7 +8,7 @@
 
 ## 📌 版本追踪
 
-> 当前配置对应 **pi v1.7.0**。以后每次更新配置时同步更新此处。
+> 当前配置对应 **pi v1.11.0**。以后每次更新配置时同步更新此处。
 
 本仓库集中管理 pi Agent 的个性化配置、扩展、MCP 服务以及开发规范，旨在为 AI 编码助手提供**一致的行为准则、工具链和工作流**。
 
@@ -95,8 +95,7 @@
 | `github-issue-creator` | 按仓库模板创建带标签的 GitHub Issue |
 | `pr-creator` | 按仓库模板创建 Pull Request |
 | `pr-address-comments` | 处理当前分支的 GitHub PR 评论 |
-
-> `planning-with-files`（文件化任务规划）已改为通过 npm 包提供，见下方 `packages 安装`。
+| `planning-with-files` | 文件化任务规划（task_plan / findings / progress），本地化 PowerShell 版 |
 
 ## ⚙️ 配置说明
 
@@ -129,7 +128,6 @@
 pi install @juicesharp/rpiv-ask-user-question
 pi install pi-cc-extensions
 pi install @juicesharp/rpiv-todo
-pi install planning-with-files
 ```
 
 各包功能：
@@ -139,7 +137,6 @@ pi install planning-with-files
 | `@juicesharp/rpiv-ask-user-question` | 结构化提问（ask_user_question 工具） |
 | `pi-cc-extensions` | Claude Code 风格 UI、上下文检查等生产力套件 |
 | `@juicesharp/rpiv-todo` | 个人待办管理（todo-list 增删改查） |
-| `planning-with-files` | 文件化任务规划（task_plan / findings / progress），替代原本地 skill |
 
 ### MCP 服务
 
@@ -213,7 +210,7 @@ pi install planning-with-files
 | `gencom` skill | 本仓库 `skills/` → `~\.agents\skills` | 每次提交前生成提交信息 |
 | `code-review-expert` skill | 同上 | 分档审查里的「必跑」档 |
 | `grill-me` skill | 同上 | 方案/计划压力测试 |
-| `planning-with-files` | npm 包（非本仓库 skill） | 复杂功能先出计划 |
+| `planning-with-files` | 本仓库 `skills/` | 复杂功能先出计划 |
 | `gh` CLI（已登录） | 系统安装 | 建 PR、`Fixed #N` 核对、`gh issue close` |
 | `git` | 系统安装 | 建分支、commit、合并 |
 | pwsh 7 | 系统安装 | 所有命令执行 |
